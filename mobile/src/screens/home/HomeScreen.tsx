@@ -1,4 +1,3 @@
-
 import { useState, useCallback, useRef } from "react";
 
 import {
@@ -10,32 +9,32 @@ import {
   RefreshControl,
   ActivityIndicator,
   Alert,
-  Image,
+  Modal,
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-
 import { useFocusEffect } from "@react-navigation/native";
 
-import type {
-  BottomTabScreenProps,
-} from "@react-navigation/bottom-tabs";
-
+import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import type { ComponentProps } from "react";
 
 import { useAuth } from "../../context/AuthContext";
+
 import { profileApi } from "../../api/profile.api";
+import { bloodRequestApi } from "../../api/bloodRequest.api";
+
 import { EmptyState } from "../../components/ui/EmptyState";
+import BloodRequestCard from "../../components/requests/BloodRequestCard";
+
+import RequestDetailsScreen from "../requests/RequestDetailsScreen";
+import RequestFormScreen from "../requests/RequestFormScreen";
+
 import { BLOOD_GROUPS } from "../../constants/bloodGroups";
 
-import type {
-  UserProfile,
-} from "../../types/profile.types";
-
-import type {
-  MainTabParamList,
-} from "../../navigation/navigation.types";
+import type { UserProfile } from "../../types/profile.types";
+import type { BloodRequest } from "../../types/bloodRequest.types";
+import type { MainTabParamList } from "../../navigation/navigation.types";
 
 import { colors } from "../../theme";
 import { styles } from "./home.styles";
@@ -84,6 +83,7 @@ export default function HomeScreen({
 }: Props) {
   const { user, authenticatedRequest } = useAuth();
 
+  // Personal and donor profile state
   const [profile, setProfile] =
     useState<UserProfile | null>(null);
 
@@ -92,60 +92,128 @@ export default function HomeScreen({
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState("");
 
+  // Blood request state
+  const [recentRequests, setRecentRequests] =
+    useState<BloodRequest[]>([]);
+
+  const [recentLoading, setRecentLoading] =
+    useState(true);
+
+  const [recentError, setRecentError] =
+    useState("");
+
+  // Request modal state
+  const [selectedRequestId, setSelectedRequestId] =
+    useState<string | null>(null);
+
+  const [editingRequest, setEditingRequest] =
+    useState<BloodRequest | null>(null);
+
+  // References and request protection
   const requestRef = useRef(authenticatedRequest);
   requestRef.current = authenticatedRequest;
 
-  const requestId = useRef(0);
+  const profileRequestId = useRef(0);
+  const recentRequestId = useRef(0);
   const availabilityLock = useRef(false);
 
-  const loadProfile = useCallback(
-    async (pullToRefresh = false) => {
-      const id = ++requestId.current;
+  // Load personal and donor profiles
+  const loadProfile = useCallback(async () => {
+    const id = ++profileRequestId.current;
 
-      if (pullToRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
+    setLoading(true);
+    setError("");
+
+    try {
+      const data = await requestRef.current(
+        (token) => profileApi.getMe(token)
+      );
+
+      if (id === profileRequestId.current) {
+        setProfile(data);
       }
-
-      setError("");
-
-      try {
-        const data = await requestRef.current(
-          (token) => profileApi.getMe(token)
+    } catch (err) {
+      if (id === profileRequestId.current) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load your profile"
         );
-
-        if (id === requestId.current) {
-          setProfile(data);
-        }
-      } catch (err) {
-        if (id === requestId.current) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Unable to load your profile"
-          );
-        }
-      } finally {
-        if (id === requestId.current) {
-          setLoading(false);
-          setRefreshing(false);
-        }
       }
-    },
-    []
-  );
+    } finally {
+      if (id === profileRequestId.current) {
+        setLoading(false);
+      }
+    }
+  }, []);
 
+  // Load the three highest-priority open requests
+  const loadRecentRequests = useCallback(async () => {
+    const id = ++recentRequestId.current;
+
+    setRecentLoading(true);
+    setRecentError("");
+
+    try {
+      const result = await requestRef.current(
+        (token) =>
+          bloodRequestApi.list(
+            {
+              page: 1,
+              limit: 3,
+            },
+            token
+          )
+      );
+
+      if (id === recentRequestId.current) {
+        setRecentRequests(result.requests);
+      }
+    } catch (err) {
+      if (id === recentRequestId.current) {
+        setRecentError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load blood requests"
+        );
+      }
+    } finally {
+      if (id === recentRequestId.current) {
+        setRecentLoading(false);
+      }
+    }
+  }, []);
+
+  // Reload dashboard whenever the Home tab receives focus
   useFocusEffect(
     useCallback(() => {
       void loadProfile();
+      void loadRecentRequests();
 
       return () => {
-        requestId.current += 1;
+        profileRequestId.current += 1;
+        recentRequestId.current += 1;
       };
-    }, [loadProfile])
+    }, [loadProfile, loadRecentRequests])
   );
 
+  // Pull-to-refresh
+  const handleRefresh = async () => {
+    if (availabilityLock.current) return;
+
+    setRefreshing(true);
+
+    try {
+      await Promise.all([
+        loadProfile(),
+        loadRecentRequests(),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  // Update donor availability
   const toggleAvailability = async (
     isAvailable: boolean
   ) => {
@@ -159,6 +227,10 @@ export default function HomeScreen({
     availabilityLock.current = true;
     setUpdating(true);
 
+    // Prevent an older profile response from
+    // overwriting the updated availability.
+    profileRequestId.current += 1;
+
     try {
       const result = await authenticatedRequest(
         (token) =>
@@ -169,7 +241,9 @@ export default function HomeScreen({
       );
 
       setProfile((current) => {
-        if (!current?.donorProfile) return current;
+        if (!current?.donorProfile) {
+          return current;
+        }
 
         return {
           ...current,
@@ -189,16 +263,35 @@ export default function HomeScreen({
     } finally {
       availabilityLock.current = false;
       setUpdating(false);
+      setLoading(false);
     }
   };
 
+  // Close request modal
+  const closeRequestModal = () => {
+    setEditingRequest(null);
+    setSelectedRequestId(null);
+  };
+
+  // Handle successful request editing
+  const handleRequestUpdated = (
+    request: BloodRequest
+  ) => {
+    setEditingRequest(null);
+    setSelectedRequestId(request.id);
+
+    void loadRecentRequests();
+  };
+
   const firstName =
-    user?.fullName.trim().split(/\s+/)[0] ?? "there";
+    user?.fullName.trim().split(/\s+/)[0] ??
+    "there";
 
   const donor = profile?.donorProfile;
 
   const bloodGroup = BLOOD_GROUPS.find(
-    (group) => group.value === donor?.bloodGroup
+    (group) =>
+      group.value === donor?.bloodGroup
   )?.label;
 
   return (
@@ -206,6 +299,7 @@ export default function HomeScreen({
       style={styles.container}
       edges={["top", "left", "right"]}
     >
+      {/* Header */}
       <View style={styles.header}>
         <View style={styles.brand}>
           <Ionicons
@@ -241,16 +335,13 @@ export default function HomeScreen({
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => {
-              if (!availabilityLock.current) {
-                void loadProfile(true);
-              }
-            }}
+            onRefresh={handleRefresh}
             colors={[colors.primary]}
             tintColor={colors.primary}
           />
         }
       >
+        {/* Greeting */}
         <View style={styles.greeting}>
           <Text style={styles.welcome}>
             Welcome back 👋
@@ -265,6 +356,7 @@ export default function HomeScreen({
           </Text>
         </View>
 
+        {/* Hero banner */}
         <View style={styles.hero}>
           <View style={styles.heroCircle} />
 
@@ -304,6 +396,7 @@ export default function HomeScreen({
           </View>
         </View>
 
+        {/* Donor availability */}
         {error ? (
           <View style={styles.statusCard}>
             <View style={styles.statusContent}>
@@ -408,6 +501,7 @@ export default function HomeScreen({
           </Pressable>
         )}
 
+        {/* Quick actions */}
         <Text style={styles.sectionTitle}>
           Quick actions
         </Text>
@@ -443,9 +537,10 @@ export default function HomeScreen({
           ))}
         </View>
 
+        {/* Priority blood requests */}
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>
-            Recent requests
+            Priority requests
           </Text>
 
           <Pressable
@@ -453,18 +548,94 @@ export default function HomeScreen({
               navigation.navigate("Requests")
             }
           >
-            <Text style={styles.link}>View all</Text>
+            <Text style={styles.link}>
+              View all
+            </Text>
           </Pressable>
         </View>
 
-        <View style={styles.emptyCard}>
-          <EmptyState
-            icon="clipboard-outline"
-            title="Blood requests"
-            description="Recent blood requests will appear here once this feature is available."
+        {recentLoading ? (
+          <ActivityIndicator
+            color={colors.primary}
+            size="small"
           />
-        </View>
+        ) : recentError ? (
+          <View style={styles.emptyCard}>
+            <EmptyState
+              icon="alert-circle-outline"
+              title="Unable to load requests"
+              description={recentError}
+            />
+
+            <Pressable
+              onPress={() =>
+                void loadRecentRequests()
+              }
+              style={{
+                padding: 16,
+                alignItems: "center",
+              }}
+            >
+              <Text style={styles.link}>
+                Try again
+              </Text>
+            </Pressable>
+          </View>
+        ) : recentRequests.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <EmptyState
+              icon="clipboard-outline"
+              title="No open requests"
+              description="New blood requests will appear here."
+            />
+          </View>
+        ) : (
+          recentRequests.map((request) => (
+            <BloodRequestCard
+              key={request.id}
+              request={request}
+              onPress={() =>
+                setSelectedRequestId(request.id)
+              }
+            />
+          ))
+        )}
       </ScrollView>
+
+      {/* Request details and editing modal */}
+      <Modal
+        visible={selectedRequestId !== null}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() => {
+          if (editingRequest) {
+            setEditingRequest(null);
+          } else {
+            closeRequestModal();
+          }
+        }}
+      >
+        {editingRequest ? (
+          <RequestFormScreen
+            key={editingRequest.id}
+            request={editingRequest}
+            onClose={() =>
+              setEditingRequest(null)
+            }
+            onSuccess={handleRequestUpdated}
+          />
+        ) : selectedRequestId ? (
+          <RequestDetailsScreen
+            key={selectedRequestId}
+            requestId={selectedRequestId}
+            onClose={closeRequestModal}
+            onEdit={setEditingRequest}
+            onChanged={() =>
+              void loadRecentRequests()
+            }
+          />
+        ) : null}
+      </Modal>
     </SafeAreaView>
   );
 }
