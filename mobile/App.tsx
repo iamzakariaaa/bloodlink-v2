@@ -12,8 +12,8 @@ import OnboardingScreen from "./src/screens/onboarding/OnboardingScreen";
 import LoginScreen from "./src/screens/auth/LoginScreen";
 import RegisterScreen from "./src/screens/auth/RegisterScreen";
 
-// Home screen
-import HomeScreen from "./src/screens/home/HomeScreen";
+// ProfileGate is responsible for determining whether the user has completed their profile.
+import ProfileGate from "./src/screens/profile/ProfileGate";
 
 // Authentication context
 import {
@@ -162,7 +162,7 @@ function AppContent() {
 
     // Authenticated users go directly to HomeScreen.
     if (user) {
-      return <HomeScreen />;
+      return <ProfileGate key={user.id} />;
     }
 
     // Unauthenticated users follow the existing flow.
