@@ -13,6 +13,7 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
+  Modal,
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -35,7 +36,7 @@ import type {
 
 import DonorResponsePanel from "../../components/donations/DonorResponsePanel";
 import RequestResponsesPanel from "../../components/donations/RequestResponsesPanel";
-
+import FindDonorsScreen from "../donors/FindDonorsScreen";
 import { colors } from "../../theme";
 import { styles } from "./request.styles";
 
@@ -56,7 +57,8 @@ export default function RequestDetailsScreen({
 
   const [request, setRequest] =
     useState<BloodRequest | null>(null);
-
+  const [showFindDonors, setShowFindDonors] =
+    useState(false);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState("");
@@ -375,7 +377,13 @@ export default function RequestDetailsScreen({
             <Text style={styles.sectionTitle}>
               Manage your request
             </Text>
-
+            <Button
+              title="Find compatible donors"
+              disabled={updating}
+              onPress={() =>
+                setShowFindDonors(true)
+              }
+            />
             <Button
               title="Edit request"
               variant="outline"
@@ -420,6 +428,24 @@ export default function RequestDetailsScreen({
         )}
       </ScrollView>
       </KeyboardAvoidingView>
+      <Modal
+        visible={showFindDonors}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() =>
+          setShowFindDonors(false)
+        }
+      >
+        {showFindDonors && (
+          <FindDonorsScreen
+            initialBloodGroup={request.bloodGroup}
+            initialCity={request.city}
+            onClose={() =>
+              setShowFindDonors(false)
+            }
+          />
+        )}
+      </Modal>
     </SafeAreaView>
   );
 }

@@ -1,0 +1,41 @@
+import { Router } from "express";
+import rateLimit from "express-rate-limit";
+
+import {
+  requireAuth,
+} from "../../middleware/auth.middleware.js";
+
+import {
+  donorController,
+} from "./donor.controller.js";
+
+const router = Router();
+
+const searchLimiter = rateLimit({
+  windowMs: 60 * 1000,
+
+  limit: 30,
+
+  standardHeaders: true,
+  legacyHeaders: false,
+
+  keyGenerator: (req) => {
+    return req.auth!.userId;
+  },
+
+  message: {
+    success: false,
+    message:
+      "Too many searches. Please try again shortly.",
+  },
+});
+
+router.use(requireAuth);
+
+router.get(
+  "/search",
+  searchLimiter,
+  donorController.search
+);
+
+export default router;

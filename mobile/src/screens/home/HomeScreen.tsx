@@ -29,6 +29,7 @@ import BloodRequestCard from "../../components/requests/BloodRequestCard";
 
 import RequestDetailsScreen from "../requests/RequestDetailsScreen";
 import RequestFormScreen from "../requests/RequestFormScreen";
+import FindDonorsScreen from "../donors/FindDonorsScreen";
 
 import { BLOOD_GROUPS } from "../../constants/bloodGroups";
 
@@ -54,7 +55,7 @@ type QuickAction = {
 const quickActions: QuickAction[] = [
   {
     title: "Find donors",
-    description: "Discover nearby donors",
+    description: "Find compatible donors",
     icon: "people-outline",
     screen: "Map",
   },
@@ -86,7 +87,8 @@ export default function HomeScreen({
   // Personal and donor profile state
   const [profile, setProfile] =
     useState<UserProfile | null>(null);
-
+  const [showFindDonors, setShowFindDonors] =
+    useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -510,9 +512,13 @@ export default function HomeScreen({
           {quickActions.map((action) => (
             <Pressable
               key={action.title}
-              onPress={() =>
-                navigation.navigate(action.screen)
-              }
+              onPress={() => {
+                if (action.title === "Find donors") {
+                  setShowFindDonors(true);
+                } else {
+                  navigation.navigate(action.screen);
+                }
+              }}
               style={({ pressed }) => [
                 styles.actionCard,
                 pressed && styles.pressed,
@@ -635,6 +641,22 @@ export default function HomeScreen({
             }
           />
         ) : null}
+      </Modal>
+      <Modal
+        visible={showFindDonors}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() =>
+          setShowFindDonors(false)
+        }
+      >
+        {showFindDonors && (
+          <FindDonorsScreen
+            onClose={() =>
+              setShowFindDonors(false)
+            }
+          />
+        )}
       </Modal>
     </SafeAreaView>
   );
