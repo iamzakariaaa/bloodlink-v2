@@ -27,10 +27,11 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  sessions      Session[]
-  profile       Profile?
-  donorProfile  DonorProfile?
-  bloodRequests BloodRequest[]
+  sessions          Session[]
+  profile           Profile?
+  donorProfile      DonorProfile?
+  bloodRequests     BloodRequest[]
+  donationResponses DonationResponse[]
 
   @@map("users")
 }
@@ -92,24 +93,49 @@ enum RequestStatus {
 }
 
 model BloodRequest {
-  id          String         @id @default(uuid()) @db.Uuid
-  userId      String         @db.Uuid
+  id          String             @id @default(uuid()) @db.Uuid
+  userId      String             @db.Uuid
   patientName String
   bloodGroup  BloodGroup
   unitsNeeded Int
   hospital    String
   city        String
   description String?
-  urgency     RequestUrgency @default(NORMAL)
-  status      RequestStatus  @default(OPEN)
+  urgency     RequestUrgency     @default(NORMAL)
+  status      RequestStatus      @default(OPEN)
   neededBy    DateTime
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  responses   DonationResponse[]
+  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
   @@index([status, bloodGroup, city])
   @@index([status, neededBy])
   @@map("blood_requests")
+}
+
+enum DonationResponseStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  WITHDRAWN
+}
+
+model DonationResponse {
+  id        String                 @id @default(uuid()) @db.Uuid
+  requestId String                 @db.Uuid
+  donorId   String                 @db.Uuid
+  status    DonationResponseStatus @default(PENDING)
+  message   String?
+  createdAt DateTime               @default(now())
+  updatedAt DateTime               @updatedAt
+
+  request BloodRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  donor   User         @relation(fields: [donorId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, donorId])
+  @@index([requestId, status])
+  @@index([donorId, createdAt])
+  @@map("donation_responses")
 }

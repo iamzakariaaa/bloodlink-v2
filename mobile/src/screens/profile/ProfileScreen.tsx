@@ -12,6 +12,7 @@ import {
   ScrollView,
   Alert,
   ActivityIndicator,
+  Modal
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -22,7 +23,7 @@ import { useAuth } from "../../context/AuthContext";
 import { profileApi } from "../../api/profile.api";
 import  Button  from "../../components/ui/Button";
 import { BLOOD_GROUPS } from "../../constants/bloodGroups";
-
+import MyDonationsScreen from "../donations/MyDonationsScreen";
 import DonorSetupScreen from "./DonorSetupScreen";
 
 import type {
@@ -41,7 +42,8 @@ export default function ProfileScreen() {
 
   const [profile, setProfile] =
     useState<UserProfile | null>(null);
-
+  const [showMyDonations, setShowMyDonations] =
+  useState(false);
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
   const [donorSetup, setDonorSetup] = useState(false);
@@ -250,6 +252,11 @@ export default function ProfileScreen() {
         )}
 
         <Button
+          title="My Donations"
+          variant="outline"
+          onPress={() => setShowMyDonations(true)}
+        />
+        <Button
           title="Sign Out"
           variant="outline"
           loading={loggingOut}
@@ -277,6 +284,22 @@ export default function ProfileScreen() {
           BloodLink v2
         </Text>
       </ScrollView>
+      <Modal
+        visible={showMyDonations}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() =>
+          setShowMyDonations(false)
+        }
+      >
+        {showMyDonations && (
+          <MyDonationsScreen
+            onClose={() =>
+              setShowMyDonations(false)
+            }
+          />
+        )}
+      </Modal>
     </SafeAreaView>
   );
 }

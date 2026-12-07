@@ -11,6 +11,8 @@ import {
   Pressable,
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -30,6 +32,9 @@ import {
 import type {
   BloodRequest,
 } from "../../types/bloodRequest.types";
+
+import DonorResponsePanel from "../../components/donations/DonorResponsePanel";
+import RequestResponsesPanel from "../../components/donations/RequestResponsesPanel";
 
 import { colors } from "../../theme";
 import { styles } from "./request.styles";
@@ -238,10 +243,19 @@ export default function RequestDetailsScreen({
     <SafeAreaView style={styles.container}>
       {header}
 
-      <ScrollView
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={
+          Platform.OS === "ios"
+            ? "padding"
+            : "height"
+        }
       >
+        <ScrollView
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
         <View
           style={[
             styles.card,
@@ -386,13 +400,11 @@ export default function RequestDetailsScreen({
               }
             />
           </>
-        ) : !isOwner && isOpen ? (
-          <View style={styles.card}>
-            <Text style={styles.subtitle}>
-              Donor responses will become available
-              in the next feature.
-            </Text>
-          </View>
+          ) : !isOwner ? (
+          <DonorResponsePanel
+            key={request.id}
+            request={request}
+          />
         ) : (
           <View style={styles.card}>
             <Text style={styles.subtitle}>
@@ -400,7 +412,14 @@ export default function RequestDetailsScreen({
             </Text>
           </View>
         )}
+        {isOwner && (
+          <RequestResponsesPanel
+            key={request.id}
+            request={request}
+          />
+        )}
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

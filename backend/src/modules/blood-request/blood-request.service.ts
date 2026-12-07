@@ -268,37 +268,114 @@ export const bloodRequestService = {
   ) {
     await expireRequests();
 
-    await verifyOwnership(requestId, userId);
+    try {
+      return await prisma.$transaction(
+        async (tx: Prisma.TransactionClient) => {
+          const request =
+            await tx.bloodRequest.findUnique({
+              where: {
+                id: requestId,
+              },
+            });
 
-    const { neededBy, ...fields } = input;
+          if (!request) {
+            throw new AppError(
+              404,
+              "Blood request not found"
+            );
+          }
 
-    const result =
-      await prisma.bloodRequest.updateMany({
-        where: {
-          id: requestId,
-          userId,
-          status: "OPEN",
-          neededBy: {
-            gt: new Date(),
-          },
+          if (request.userId !== userId) {
+            throw new AppError(
+              403,
+              "You cannot modify this blood request"
+            );
+          }
+
+          if (
+            request.status !== "OPEN" ||
+            request.neededBy <= new Date()
+          ) {
+            throw new AppError(
+              409,
+              "This blood request is no longer open"
+            );
+          }
+
+          if (
+            input.bloodGroup &&
+            input.bloodGroup !== request.bloodGroup
+          ) {
+            const responseCount =
+              await tx.donationResponse.count({
+                where: {
+                  requestId,
+                },
+              });
+
+            if (responseCount > 0) {
+              throw new AppError(
+                409,
+                "Blood group cannot be changed after donors have responded"
+              );
+            }
+          }
+
+          const { neededBy, ...fields } = input;
+
+          const result =
+            await tx.bloodRequest.updateMany({
+              where: {
+                id: requestId,
+                userId,
+                status: "OPEN",
+                neededBy: {
+                  gt: new Date(),
+                },
+              },
+
+              data: {
+                ...fields,
+
+                ...(neededBy && {
+                  neededBy: new Date(neededBy),
+                }),
+              },
+            });
+
+          if (result.count !== 1) {
+            throw new AppError(
+              409,
+              "This blood request is no longer open"
+            );
+          }
+
+          return tx.bloodRequest.findUniqueOrThrow({
+            where: {
+              id: requestId,
+            },
+            select: requestSelect,
+          });
         },
-        data: {
-          ...fields,
-
-          ...(neededBy && {
-            neededBy: new Date(neededBy),
-          }),
-        },
-      });
-
-    if (result.count !== 1) {
-      throw new AppError(
-        409,
-        "This blood request is no longer open"
+        {
+          isolationLevel:
+            Prisma.TransactionIsolationLevel.Serializable,
+        }
       );
-    }
+    } catch (error) {
+      if (
+        error instanceof
+          Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2034"
+      ) {
+        throw new AppError(
+          409,
+          "The request has changed. Please try again."
+        );
+      }
 
-    return this.getById(requestId, userId);
+      throw error;
+    }
   },
 
   // FULFILL OR CANCEL REQUEST
