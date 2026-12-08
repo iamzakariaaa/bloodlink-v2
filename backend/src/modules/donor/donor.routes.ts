@@ -32,10 +32,30 @@ const searchLimiter = rateLimit({
 
 router.use(requireAuth);
 
+router.put(
+  "/location",
+  requireAuth,
+  donorController.upsertLocation
+);
+
+router.get(
+  "/location",
+  requireAuth,
+  donorController.getLocation
+);
+
+router.delete(
+  "/location",
+  requireAuth,
+  donorController.removeLocation
+);
+
 router.get(
   "/search",
   searchLimiter,
   donorController.search
 );
+
+
 
 export default router;

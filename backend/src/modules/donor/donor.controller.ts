@@ -8,9 +8,11 @@ import { AppError } from "../../utils/AppError.js";
 
 import {
   donorSearchSchema,
+  updateLocationSchema,
 } from "./donor.schema.js";
 
 import { donorService } from "./donor.service.js";
+import { donorLocationService } from "./donor-location.service.js";
 
 export const donorController = {
   async search(
@@ -42,4 +44,51 @@ export const donorController = {
       next(error);
     }
   },
+  async upsertLocation(req: Request, res: Response, next: NextFunction) {
+  try {
+    const input = updateLocationSchema.parse(req.body);
+
+    const location = await donorLocationService.upsertLocation(
+      req.auth!.userId,
+      input
+    );
+
+    res.status(200).json({
+      success: true,
+      data: location,
+    });
+  } catch (error) {
+    next(error);
+  }
+},
+
+async getLocation(req: Request, res: Response, next: NextFunction) {
+  try {
+    const location = await donorLocationService.getLocation(
+      req.auth!.userId
+    );
+
+    res.status(200).json({
+      success: true,
+      data: location,
+    });
+  } catch (error) {
+    next(error);
+  }
+},
+
+async removeLocation(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await donorLocationService.removeLocation(
+      req.auth!.userId
+    );
+
+    res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+},
 };
