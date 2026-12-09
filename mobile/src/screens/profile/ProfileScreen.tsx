@@ -25,7 +25,9 @@ import  Button  from "../../components/ui/Button";
 import { BLOOD_GROUPS } from "../../constants/bloodGroups";
 import MyDonationsScreen from "../donations/MyDonationsScreen";
 import DonorSetupScreen from "./DonorSetupScreen";
-
+import {
+  LocationSharingCard
+} from "../../components/donors/LocationSharingCard";
 import type {
   UserProfile,
 } from "../../types/profile.types";
@@ -248,6 +250,9 @@ export default function ProfileScreen() {
                 </>
               )}
             </View>
+             {profile?.donorProfile && (
+              <LocationSharingCard />
+            )}
           </>
         )}
 

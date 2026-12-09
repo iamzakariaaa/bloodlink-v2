@@ -13,8 +13,33 @@ import {
 
 import { donorService } from "./donor.service.js";
 import { donorLocationService } from "./donor-location.service.js";
+import { donorNearbyService } from "./donor-nearby.service.js";
+import { nearbyDonorSearchSchema } from "./donor.schema.js";
 
 export const donorController = {
+  async searchNearby(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ) {
+    try {
+      const input = nearbyDonorSearchSchema.parse(
+        req.query
+      );
+
+      const result = await donorNearbyService.searchNearby(
+        req.auth!.userId,
+        input
+      );
+
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
   async search(
     req: Request,
     res: Response,

@@ -1,4 +1,3 @@
-
 import {
   useState,
   useEffect,
@@ -15,6 +14,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Keyboard,
+  Modal,
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -26,7 +26,7 @@ import { profileApi } from "../../api/profile.api";
 
 import { BLOOD_GROUPS } from "../../constants/bloodGroups";
 
-import  Button  from "../../components/ui/Button";
+import Button from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import DonorCard from "../../components/donors/DonorCard";
 
@@ -37,6 +37,8 @@ import type {
 import type {
   DonorSearchResult,
 } from "../../types/donor.types";
+
+import NearbyDonorsScreen from "./NearbyDonorsScreen";
 
 import { colors } from "../../theme";
 import { styles } from "./donor.styles";
@@ -65,6 +67,9 @@ export default function FindDonorsScreen({
     useState(initialCity ?? "");
 
   const [limit, setLimit] = useState(20);
+
+  const [showNearby, setShowNearby] =
+    useState(false);
 
   const [result, setResult] =
     useState<DonorSearchResult | null>(null);
@@ -219,6 +224,13 @@ export default function FindDonorsScreen({
     resetResults();
   };
 
+  const openNearbySearch = () => {
+    if (searchLock.current) return;
+
+    Keyboard.dismiss();
+    setShowNearby(true);
+  };
+
   const requestedBloodGroup =
     BLOOD_GROUPS.find(
       (group) =>
@@ -267,6 +279,20 @@ export default function FindDonorsScreen({
               <Text style={styles.subtitle}>
                 Discover potentially compatible
                 blood donors in your area.
+              </Text>
+
+              {/* Nearby donor search */}
+              <Button
+                title="Find donors near me"
+                variant="outline"
+                onPress={openNearbySearch}
+                disabled={loading}
+              />
+
+              <View style={styles.divider} />
+
+              <Text style={styles.sectionTitle}>
+                Search by city
               </Text>
 
               {/* Blood group selection */}
@@ -545,6 +571,25 @@ export default function FindDonorsScreen({
           }
         />
       </KeyboardAvoidingView>
+
+      {/* Nearby donor discovery modal */}
+      <Modal
+        visible={showNearby}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() =>
+          setShowNearby(false)
+        }
+      >
+        {showNearby && (
+          <NearbyDonorsScreen
+            onClose={() =>
+              setShowNearby(false)
+            }
+            initialBloodGroup={bloodGroup}
+          />
+        )}
+      </Modal>
     </SafeAreaView>
   );
 }

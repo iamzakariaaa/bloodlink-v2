@@ -30,6 +30,20 @@ const searchLimiter = rateLimit({
   },
 });
 
+const nearbySearchLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+
+  keyGenerator: (req) => req.auth!.userId,
+
+  message: {
+    success: false,
+    message: "Too many nearby donor searches. Try again later.",
+  },
+});
+
 router.use(requireAuth);
 
 router.put(
@@ -54,6 +68,13 @@ router.get(
   "/search",
   searchLimiter,
   donorController.search
+);
+
+router.get(
+  "/nearby",
+  requireAuth,
+  nearbySearchLimiter,
+  donorController.searchNearby
 );
 
 
