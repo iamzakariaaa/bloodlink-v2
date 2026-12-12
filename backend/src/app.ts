@@ -5,6 +5,7 @@ import authRoutes from "./modules/auth/auth.routes.js";
 import bloodRequestRoutes from "./modules/blood-request/blood-request.routes.js";
 import donationResponseRoutes from "./modules/donation-response/donation-response.routes.js";
 import donorRoutes from "./modules/donor/donor.routes.js";
+import conversationRoutes from "./modules/conversation/conversation.routes.js"
 import { errorHandler } from "./middleware/error.middleware.js";
 
 const app = express();
@@ -26,6 +27,7 @@ app.use("/api/profile", profileRoutes);
 app.use("/api/requests", bloodRequestRoutes);
 app.use("/api/responses", donationResponseRoutes);
 app.use("/api/donors", donorRoutes);
+app.use("/api/conversations", conversationRoutes)
 
 app.use((_req, res) => {
   res.status(404).json({

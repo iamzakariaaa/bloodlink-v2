@@ -1,6 +1,10 @@
 import "dotenv/config";
+
+import { createServer } from "node:http";
+
 import app from "./app.js";
 import { prisma } from "./config/database.js";
+import { initializeSocket } from "./socket/socket.js";
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -10,9 +14,15 @@ async function startServer() {
 
     console.log("PostgreSQL connected successfully");
 
-    app.listen(PORT, "0.0.0.0", () => {
+    const httpServer = createServer(app);
+
+    initializeSocket(httpServer);
+
+    httpServer.listen(PORT, "0.0.0.0", () => {
       console.log(`BloodLink API running on port ${PORT}`);
+      console.log("Socket.IO server initialized");
     });
+
   } catch (error) {
     console.error("Failed to start server:", error);
 

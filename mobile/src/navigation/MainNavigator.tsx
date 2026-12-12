@@ -16,10 +16,14 @@ import RequestsScreen from "../screens/requests/RequestsScreen";
 import MapScreen from "../screens/map/MapScreen";
 import MessagesScreen from "../screens/messages/MessagesScreen";
 import ProfileScreen from "../screens/profile/ProfileScreen"; 
-
 import type {
   MainTabParamList,
 } from "./navigation.types";
+
+import {
+  MessagingProvider,
+  useMessaging,
+} from "../context/MessagingContext";
 
 import { colors } from "../theme";
 
@@ -67,7 +71,8 @@ const navigationTheme = {
   },
 };
 
-export default function MainNavigator() {
+function MainTabs() {
+  const { unreadCount } = useMessaging();
   const insets = useSafeAreaInsets();
   return (
     <NavigationContainer theme={navigationTheme}>
@@ -136,6 +141,19 @@ export default function MainNavigator() {
         <Tab.Screen
           name="Messages"
           component={MessagesScreen}
+          options={{
+            tabBarBadge:
+              unreadCount > 0
+                ? unreadCount > 99
+                  ? "99+"
+                  : unreadCount
+                : undefined,
+
+            tabBarBadgeStyle: {
+              backgroundColor: "#DC2626",
+              color: "#FFFFFF",
+            },
+          }}
         />
 
         <Tab.Screen
@@ -144,5 +162,13 @@ export default function MainNavigator() {
         />
       </Tab.Navigator>
     </NavigationContainer>
+  );
+}
+
+export default function MainNavigator() {
+  return (
+    <MessagingProvider>
+      <MainTabs />
+    </MessagingProvider>
   );
 }

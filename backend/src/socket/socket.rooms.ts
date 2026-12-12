@@ -1,0 +1,11 @@
+export function getConversationRoom(
+  conversationId: string
+): string {
+  return `conversation:${conversationId}`;
+}
+
+export function getUserRoom(
+  userId: string
+): string {
+  return `user:${userId}`;
+}

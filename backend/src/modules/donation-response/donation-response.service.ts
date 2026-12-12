@@ -478,6 +478,18 @@ export const donationResponseService = {
         );
       }
 
+      if (input.status === "ACCEPTED") {
+        await tx.conversation.upsert({
+          where: {
+            donationResponseId: response.id,
+          },
+          create: {
+            donationResponseId: response.id,
+          },
+          update: {},
+        });
+      }
+
       return tx.donationResponse.findUniqueOrThrow({
         where: {
           id: response.id,
