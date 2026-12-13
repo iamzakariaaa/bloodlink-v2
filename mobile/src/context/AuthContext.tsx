@@ -36,9 +36,8 @@ interface AuthContextValue {
   ) => Promise<T>;
 }
 
-const AuthContext = createContext<AuthContextValue | null>(
-  null
-);
+const AuthContext =
+  createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({
   children,
@@ -54,7 +53,8 @@ export function AuthProvider({
   const [initializationError, setInitializationError] =
     useState<string | null>(null);
 
-  const sessionRef = useRef<AuthSession | null>(null);
+  const sessionRef =
+    useRef<AuthSession | null>(null);
 
   const refreshPromise =
     useRef<Promise<string> | null>(null);
@@ -64,24 +64,53 @@ export function AuthProvider({
 
   const loggingOut = useRef(false);
 
-  async function saveSession(newSession: AuthSession) {
-    await tokenStorage.save(newSession.refreshToken);
+  const authenticating = useRef(false);
+
+  // IDENTIFIES THE CURRENT AUTHENTICATION LIFECYCLE
+  const sessionGeneration = useRef(0);
+
+  function assertCurrentSession(
+    generation: number
+  ): void {
+    if (
+      generation !== sessionGeneration.current ||
+      loggingOut.current
+    ) {
+      throw new ApiError(
+        401,
+        "Authentication session has changed"
+      );
+    }
+  }
+
+  async function saveSession(
+    newSession: AuthSession
+  ) {
+    await tokenStorage.save(
+      newSession.refreshToken
+    );
 
     sessionRef.current = newSession;
     setSession(newSession);
   }
 
   async function clearSession() {
-    await tokenStorage.clear();
+    sessionGeneration.current++;
 
     sessionRef.current = null;
     setSession(null);
+
+    await tokenStorage.clear();
   }
 
+  // REFRESH ACCESS TOKEN
   function refreshSession(): Promise<string> {
-    if (loggingOut.current) {
+    if (loggingOut.current || authenticating.current) {
       return Promise.reject(
-        new ApiError(401, "Logging out")
+        new ApiError(
+          401,
+          "Authentication is changing"
+        )
       );
     }
 
@@ -89,23 +118,41 @@ export function AuthProvider({
       return refreshPromise.current;
     }
 
+    const generation =
+      sessionGeneration.current;
+
     const promise = (async () => {
       const refreshToken =
         sessionRef.current?.refreshToken ??
         (await tokenStorage.get());
 
       if (!refreshToken) {
-        throw new ApiError(401, "No active session");
+        throw new ApiError(
+          401,
+          "No active session"
+        );
       }
 
       try {
-        const result = await authApi.refresh(refreshToken);
+        const result =
+          await authApi.refresh(refreshToken);
+
+        if (
+          generation !== sessionGeneration.current
+        ) {
+          throw new ApiError(
+            401,
+            "Authentication session has changed"
+          );
+        }
 
         await saveSession(result);
 
         return result.accessToken;
+
       } catch (error) {
         if (
+          generation === sessionGeneration.current &&
           error instanceof ApiError &&
           error.status === 401
         ) {
@@ -114,6 +161,7 @@ export function AuthProvider({
 
         throw error;
       }
+
     })().finally(() => {
       refreshPromise.current = null;
     });
@@ -123,6 +171,7 @@ export function AuthProvider({
     return promise;
   }
 
+  // RESTORE SESSION FROM SECURE STORAGE
   function restoreSession(): Promise<void> {
     if (restorePromise.current) {
       return restorePromise.current;
@@ -133,11 +182,13 @@ export function AuthProvider({
 
     const promise = (async () => {
       try {
-        const refreshToken = await tokenStorage.get();
+        const refreshToken =
+          await tokenStorage.get();
 
         if (refreshToken) {
           await refreshSession();
         }
+
       } catch (error) {
         if (
           !(error instanceof ApiError) ||
@@ -148,6 +199,7 @@ export function AuthProvider({
           );
         }
       }
+
     })().finally(() => {
       setIsInitializing(false);
       restorePromise.current = null;
@@ -162,32 +214,89 @@ export function AuthProvider({
     void restoreSession();
   }, []);
 
-  async function login(input: LoginInput) {
-    const result = await authApi.login(input);
+  // SHARED LOGIN AND REGISTRATION LOGIC
+  async function authenticate(
+    operation: () => Promise<AuthSession>
+  ): Promise<void> {
+    if (
+      loggingOut.current ||
+      authenticating.current ||
+      restorePromise.current ||
+      sessionRef.current
+    ) {
+      throw new ApiError(
+        409,
+        "Another authentication operation is active"
+      );
+    }
 
-    await saveSession(result);
+    authenticating.current = true;
+
+    sessionGeneration.current++;
+
+    try {
+      if (refreshPromise.current) {
+        await refreshPromise.current.catch(
+          () => {}
+        );
+      }
+
+      const result = await operation();
+
+      await saveSession(result);
+
+    } finally {
+      authenticating.current = false;
+    }
+  }
+
+  async function login(input: LoginInput) {
+    await authenticate(
+      () => authApi.login(input)
+    );
   }
 
   async function register(input: RegisterInput) {
-    const result = await authApi.register(input);
-
-    await saveSession(result);
+    await authenticate(
+      () => authApi.register(input)
+    );
   }
 
+  // EXECUTE AUTHENTICATED API REQUEST
   async function authenticatedRequest<T>(
     request: (token: string) => Promise<T>
   ): Promise<T> {
-    if (loggingOut.current) {
-      throw new ApiError(401, "Logging out");
+    if (
+      loggingOut.current ||
+      authenticating.current
+    ) {
+      throw new ApiError(
+        401,
+        "Authentication is changing"
+      );
     }
+
+    const generation =
+      sessionGeneration.current;
 
     const token =
       sessionRef.current?.accessToken ??
       (await refreshSession());
 
+    assertCurrentSession(generation);
+
     try {
-      return await request(token);
+      const result = await request(token);
+
+      assertCurrentSession(generation);
+
+      return result;
+
     } catch (error) {
+      // NEVER RETRY AN OLD REQUEST UNDER
+      // ANOTHER AUTHENTICATION SESSION
+      assertCurrentSession(generation);
+
       if (
         !(error instanceof ApiError) ||
         error.status !== 401
@@ -203,60 +312,81 @@ export function AuthProvider({
           ? currentToken
           : await refreshSession();
 
-      if (loggingOut.current) {
-        throw new ApiError(401, "Logging out");
-      }
+      assertCurrentSession(generation);
 
-      return request(newToken);
+      const result = await request(newToken);
+
+      assertCurrentSession(generation);
+
+      return result;
     }
   }
 
-  async function logout() {
-    if (loggingOut.current) return;
+  // LOGOUT
+  async function logout(): Promise<void> {
+    if (loggingOut.current) {
+      return;
+    }
+
+    if (authenticating.current) {
+      throw new ApiError(
+        409,
+        "Authentication is in progress"
+      );
+    }
 
     loggingOut.current = true;
 
     try {
+      // ALLOW ACTIVE REFRESH TO FINISH
       if (refreshPromise.current) {
-        await refreshPromise.current.catch(() => {});
+        await refreshPromise.current.catch(
+          () => {}
+        );
       }
 
-      const currentSession = sessionRef.current;
+      const currentSession =
+        sessionRef.current;
 
       if (currentSession) {
         try {
           await authApi.logout(
             currentSession.accessToken
           );
+
         } catch (error) {
           if (
-            !(error instanceof ApiError) ||
-            error.status !== 401
+            error instanceof ApiError &&
+            error.status === 401
           ) {
-            throw error;
-          }
+            const renewed =
+              await authApi.refresh(
+                currentSession.refreshToken
+              );
 
-          try {
-            const renewed = await authApi.refresh(
-              currentSession.refreshToken
+            await authApi.logout(
+              renewed.accessToken
             );
 
-            await saveSession(renewed);
-            await authApi.logout(renewed.accessToken);
-          } catch (refreshError) {
-            if (
-              !(refreshError instanceof ApiError) ||
-              refreshError.status !== 401
-            ) {
-              throw refreshError;
-            }
+          } else {
+            throw error;
           }
         }
       }
 
-      await clearSession();
+    } catch {
+      // SERVER REVOCATION COULD NOT BE CONFIRMED.
+      // LOCAL CREDENTIALS MUST STILL BE REMOVED.
+      console.warn(
+        "Unable to confirm remote session revocation"
+      );
+
     } finally {
-      loggingOut.current = false;
+      try {
+        await clearSession();
+      } finally {
+        loggingOut.current = false;
+      }
     }
   }
 
