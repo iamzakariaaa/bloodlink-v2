@@ -22,6 +22,15 @@ interface ServerToClientEvents {
   "auth:expired": (data: {
     message: string;
   }) => void;
+
+  "notification:new": (data: {
+    notificationId: string;
+  }) => void;
+
+  "notification:updated": (
+    data: Record<string, never>
+  ) => void;
+
 }
 
 interface ClientToServerEvents {

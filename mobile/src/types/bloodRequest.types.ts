@@ -19,6 +19,8 @@ export interface BloodRequest {
   unitsNeeded: number;
   hospital: string;
   city: string;
+  latitude: number | null;
+  longitude: number | null;
   description: string | null;
   urgency: RequestUrgency;
   status: RequestStatus;
@@ -38,13 +40,20 @@ export interface CreateBloodRequestInput {
   unitsNeeded: number;
   hospital: string;
   city: string;
+  latitude?: number;
+  longitude?: number;
   description?: string | null;
   urgency: RequestUrgency;
   neededBy: string;
 }
 
 export type UpdateBloodRequestInput =
-  Partial<CreateBloodRequestInput>;
+  Partial<
+    Omit<
+      CreateBloodRequestInput,
+      "latitude" | "longitude"
+    >
+  >;
 
 export interface RequestFilters {
   bloodGroup?: BloodGroup;

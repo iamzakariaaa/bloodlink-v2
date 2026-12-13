@@ -19,6 +19,17 @@ enum BloodGroup {
   O_NEGATIVE
 }
 
+enum NotificationType {
+  NEARBY_BLOOD_REQUEST
+  DONATION_RESPONSE_CREATED
+  DONATION_RESPONSE_ACCEPTED
+  DONATION_RESPONSE_DECLINED
+  DONATION_RESPONSE_WITHDRAWN
+  BLOOD_REQUEST_FULFILLED
+  BLOOD_REQUEST_CANCELLED
+  NEW_MESSAGE
+}
+
 model User {
   id           String   @id @default(uuid()) @db.Uuid
   fullName     String
@@ -33,6 +44,7 @@ model User {
   bloodRequests     BloodRequest[]
   donationResponses DonationResponse[]
   messages          Message[]
+  notifications     Notification[]
 
   @@map("users")
 }
@@ -75,8 +87,9 @@ model DonorProfile {
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
-  user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  location DonorLocation?
+  user                User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  location            DonorLocation?
+  nearbyAlertsEnabled Boolean        @default(false)
 
   @@index([bloodGroup, isAvailable])
   @@map("donor_profiles")
@@ -103,6 +116,8 @@ model BloodRequest {
   unitsNeeded Int
   hospital    String
   city        String
+  latitude    Float?
+  longitude   Float?
   description String?
   urgency     RequestUrgency     @default(NORMAL)
   status      RequestStatus      @default(OPEN)
@@ -187,4 +202,23 @@ model Message {
   @@index([conversationId, readAt])
   @@index([senderId])
   @@map("messages")
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  type      NotificationType
+  title     String           @db.VarChar(150)
+  body      String           @db.VarChar(500)
+  data      Json?
+  dedupKey  String?          @db.VarChar(200)
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dedupKey])
+  @@index([userId, createdAt, id])
+  @@index([userId, readAt])
+  @@map("notifications")
 }

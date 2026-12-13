@@ -3,5 +3,6 @@ export type MainTabParamList = {
   Requests: undefined;
   Map: undefined;
   Messages: undefined;
+  Notifications: undefined;
   Profile: undefined;
 };

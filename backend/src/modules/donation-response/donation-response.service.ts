@@ -2,15 +2,10 @@ import { prisma } from "../../config/database.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../utils/AppError.js";
 
-import {
-  isBloodCompatible,
-} from "../../utils/blood-compatibility.js";
+import {isBloodCompatible} from "../../utils/blood-compatibility.js";
 
-import type {
-  CreateResponseInput,
-  UpdateResponseStatusInput,
-  ResponseQuery,
-} from "./donation-response.schema.js";
+import type {CreateResponseInput,UpdateResponseStatusInput,ResponseQuery} from "./donation-response.schema.js";
+import { domainEvents } from "../../events/domain-events.js";
 
 const responseSelect = {
   id: true,
@@ -119,7 +114,7 @@ export const donationResponseService = {
     input: CreateResponseInput
   ) {
     try {
-      return await runTransaction(async (tx) => {
+      const response = await runTransaction(async (tx) => {
         const request =
           await tx.bloodRequest.findUnique({
             where: {
@@ -211,6 +206,23 @@ export const donationResponseService = {
           select: responseSelect,
         });
       });
+
+      // NEW — PUBLISH AFTER TRANSACTION COMMITS
+      domainEvents.publish(
+        "donation.response.created",
+        {
+          requestId: response.requestId,
+
+          responseId: response.id,
+
+          requesterId: response.request.userId,
+
+          donorId: response.donorId,
+        }
+      );
+
+      return response;
+
     } catch (error) {
       // Database-level duplicate protection.
       if (
@@ -361,141 +373,186 @@ export const donationResponseService = {
     userId: string,
     input: UpdateResponseStatusInput
   ) {
-    return runTransaction(async (tx) => {
-      const response =
-        await tx.donationResponse.findUnique({
-          where: {
-            id: responseId,
-          },
-
-          include: {
-            request: true,
-          },
-        });
-
-      if (!response) {
-        throw new AppError(
-          404,
-          "Donation response not found"
-        );
-      }
-
-      const isDonor =
-        response.donorId === userId;
-
-      const isOwner =
-        response.request.userId === userId;
-
-      if (!isDonor && !isOwner) {
-        throw new AppError(
-          403,
-          "You cannot modify this response"
-        );
-      }
-
-      if (
-        response.request.status !== "OPEN" ||
-        response.request.neededBy <= new Date()
-      ) {
-        throw new AppError(
-          409,
-          "This blood request is no longer open"
-        );
-      }
-
-      if (input.status === "WITHDRAWN") {
-        if (!isDonor) {
-          throw new AppError(
-            403,
-            "Only the donor can withdraw a response"
-          );
-        }
-
-        if (
-          response.status !== "PENDING" &&
-          response.status !== "ACCEPTED"
-        ) {
-          throw new AppError(
-            409,
-            "This response cannot be withdrawn"
-          );
-        }
-      } else {
-        if (!isOwner) {
-          throw new AppError(
-            403,
-            "Only the request owner can accept or decline responses"
-          );
-        }
-
-        if (response.status !== "PENDING") {
-          throw new AppError(
-            409,
-            "Only pending responses can be reviewed"
-          );
-        }
-      }
-
-      // Recheck donor details before acceptance.
-      if (input.status === "ACCEPTED") {
-        const donor =
-          await tx.donorProfile.findUnique({
+    const updatedResponse = await runTransaction(
+      async (tx) => {
+        const response =
+          await tx.donationResponse.findUnique({
             where: {
-              userId: response.donorId,
+              id: responseId,
+            },
+
+            include: {
+              request: true,
             },
           });
 
+        if (!response) {
+          throw new AppError(
+            404,
+            "Donation response not found"
+          );
+        }
+
+        const isDonor =
+          response.donorId === userId;
+
+        const isOwner =
+          response.request.userId === userId;
+
+        if (!isDonor && !isOwner) {
+          throw new AppError(
+            403,
+            "You cannot modify this response"
+          );
+        }
+
         if (
-          !donor ||
-          !donor.isAvailable ||
-          !isBloodCompatible(
-            donor.bloodGroup,
-            response.request.bloodGroup
-          )
+          response.request.status !== "OPEN" ||
+          response.request.neededBy <= new Date()
         ) {
           throw new AppError(
             409,
-            "The donor is no longer available or compatible"
+            "This blood request is no longer open"
           );
         }
-      }
 
-      const result =
-        await tx.donationResponse.updateMany({
+        if (input.status === "WITHDRAWN") {
+          if (!isDonor) {
+            throw new AppError(
+              403,
+              "Only the donor can withdraw a response"
+            );
+          }
+
+          if (
+            response.status !== "PENDING" &&
+            response.status !== "ACCEPTED"
+          ) {
+            throw new AppError(
+              409,
+              "This response cannot be withdrawn"
+            );
+          }
+
+        } else {
+          if (!isOwner) {
+            throw new AppError(
+              403,
+              "Only the request owner can accept or decline responses"
+            );
+          }
+
+          if (response.status !== "PENDING") {
+            throw new AppError(
+              409,
+              "Only pending responses can be reviewed"
+            );
+          }
+        }
+
+        // Recheck donor details before acceptance.
+        if (input.status === "ACCEPTED") {
+          const donor =
+            await tx.donorProfile.findUnique({
+              where: {
+                userId: response.donorId,
+              },
+            });
+
+          if (
+            !donor ||
+            !donor.isAvailable ||
+            !isBloodCompatible(
+              donor.bloodGroup,
+              response.request.bloodGroup
+            )
+          ) {
+            throw new AppError(
+              409,
+              "The donor is no longer available or compatible"
+            );
+          }
+        }
+
+        const result =
+          await tx.donationResponse.updateMany({
+            where: {
+              id: response.id,
+              status: response.status,
+            },
+
+            data: {
+              status: input.status,
+            },
+          });
+
+        if (result.count !== 1) {
+          throw new AppError(
+            409,
+            "The response has already changed"
+          );
+        }
+
+        // CREATE CONVERSATION AFTER ACCEPTANCE
+        if (input.status === "ACCEPTED") {
+          await tx.conversation.upsert({
+            where: {
+              donationResponseId: response.id,
+            },
+
+            create: {
+              donationResponseId: response.id,
+            },
+
+            update: {},
+          });
+        }
+
+        return tx.donationResponse.findUniqueOrThrow({
           where: {
             id: response.id,
-            status: response.status,
           },
-          data: {
-            status: input.status,
-          },
-        });
 
-      if (result.count !== 1) {
-        throw new AppError(
-          409,
-          "The response has already changed"
+          select: responseSelect,
+        });
+      }
+    );
+
+    // NEW — PREPARE DOMAIN EVENT PAYLOAD
+    const eventPayload = {
+      requestId: updatedResponse.requestId,
+
+      responseId: updatedResponse.id,
+
+      requesterId: updatedResponse.request.userId,
+
+      donorId: updatedResponse.donorId,
+    };
+
+    // NEW — PUBLISH AFTER SUCCESSFUL COMMIT
+    switch (updatedResponse.status) {
+      case "ACCEPTED":
+        domainEvents.publish(
+          "donation.response.accepted",
+          eventPayload
         );
-      }
+        break;
 
-      if (input.status === "ACCEPTED") {
-        await tx.conversation.upsert({
-          where: {
-            donationResponseId: response.id,
-          },
-          create: {
-            donationResponseId: response.id,
-          },
-          update: {},
-        });
-      }
+      case "DECLINED":
+        domainEvents.publish(
+          "donation.response.declined",
+          eventPayload
+        );
+        break;
 
-      return tx.donationResponse.findUniqueOrThrow({
-        where: {
-          id: response.id,
-        },
-        select: responseSelect,
-      });
-    });
+      case "WITHDRAWN":
+        domainEvents.publish(
+          "donation.response.withdrawn",
+          eventPayload
+        );
+        break;
+    }
+
+    return updatedResponse;
   },
 };

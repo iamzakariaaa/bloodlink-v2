@@ -5,7 +5,8 @@ import {
   RequestUrgency,
 } from "../../generated/prisma/enums.js";
 
-export const createRequestSchema = z.object({
+// SHARED BLOOD REQUEST FIELDS
+const baseRequestSchema = z.object({
   patientName: z
     .string()
     .trim()
@@ -44,31 +45,77 @@ export const createRequestSchema = z.object({
   neededBy: z
     .iso.datetime({ offset: true })
     .refine(
-      (value) => new Date(value).getTime() > Date.now(),
+      (value) =>
+        new Date(value).getTime() > Date.now(),
       "Deadline must be in the future"
     ),
 });
 
-export const updateRequestSchema =
-  createRequestSchema.partial().refine(
-    (data) => Object.keys(data).length > 0,
-    "Provide at least one field to update"
+// CREATE BLOOD REQUEST
+export const createRequestSchema =
+  baseRequestSchema.extend({
+    latitude: z
+      .number()
+      .min(-90)
+      .max(90)
+      .optional(),
+
+    longitude: z
+      .number()
+      .min(-180)
+      .max(180)
+      .optional(),
+  }).refine(
+    (data) =>
+      (data.latitude === undefined) ===
+      (data.longitude === undefined),
+    {
+      message:
+        "Latitude and longitude must be provided together",
+
+      path: ["latitude"],
+    }
   );
 
+// UPDATE BLOOD REQUEST
+export const updateRequestSchema =
+  baseRequestSchema
+    .partial()
+    .strict()
+    .refine(
+      (data) => Object.keys(data).length > 0,
+      "Provide at least one field to update"
+    );
+
+// REQUEST ID
 export const requestIdSchema = z.uuid();
 
+// UPDATE REQUEST STATUS
 export const requestStatusSchema = z.object({
-  status: z.enum(["FULFILLED", "CANCELLED"]),
+  status: z.enum([
+    "FULFILLED",
+    "CANCELLED",
+  ]),
 });
 
+// REQUEST LIST QUERY
 export const requestQuerySchema = z.object({
   bloodGroup: z.enum(BloodGroup).optional(),
 
   urgency: z.enum(RequestUrgency).optional(),
 
-  city: z.string().trim().min(2).max(100).optional(),
+  city: z
+    .string()
+    .trim()
+    .min(2)
+    .max(100)
+    .optional(),
 
-  page: z.coerce.number().int().min(1).default(1),
+  page: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .default(1),
 
   limit: z.coerce
     .number()
@@ -78,6 +125,7 @@ export const requestQuerySchema = z.object({
     .default(20),
 });
 
+// INFERRED TYPES
 export type CreateRequestInput = z.infer<
   typeof createRequestSchema
 >;

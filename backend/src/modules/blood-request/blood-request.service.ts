@@ -1,6 +1,7 @@
 import { prisma } from "../../config/database.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../utils/AppError.js";
+import { domainEvents } from "../../events/domain-events.js";
 
 import type {
   CreateRequestInput,
@@ -17,6 +18,11 @@ const requestSelect = {
   unitsNeeded: true,
   hospital: true,
   city: true,
+
+  // GEOGRAPHIC COORDINATES
+  latitude: true,
+  longitude: true,
+
   description: true,
   urgency: true,
   status: true,
@@ -32,69 +38,41 @@ const requestSelect = {
   },
 } as const;
 
-// Mark overdue requests as expired.
+// MARK OVERDUE REQUESTS AS EXPIRED
 async function expireRequests() {
   await prisma.bloodRequest.updateMany({
     where: {
       status: "OPEN",
+
       neededBy: {
         lte: new Date(),
       },
     },
+
     data: {
       status: "EXPIRED",
     },
   });
 }
 
-async function verifyOwnership(
-  requestId: string,
-  userId: string
-) {
-  const request =
-    await prisma.bloodRequest.findUnique({
-      where: {
-        id: requestId,
-      },
-    });
-
-  if (!request) {
-    throw new AppError(
-      404,
-      "Blood request not found"
-    );
-  }
-
-  if (request.userId !== userId) {
-    throw new AppError(
-      403,
-      "You cannot modify this blood request"
-    );
-  }
-
-  if (
-    request.status !== "OPEN" ||
-    request.neededBy <= new Date()
-  ) {
-    throw new AppError(
-      409,
-      "This blood request is no longer open"
-    );
-  }
-
-  return request;
-}
-
 export const bloodRequestService = {
-  // CREATE REQUEST
+  // ==========================================
+  // 1. CREATE BLOOD REQUEST
+  // ==========================================
   async create(
     userId: string,
     input: CreateRequestInput
   ) {
-    const profile = await prisma.profile.findUnique({
-      where: { userId },
-      select: { id: true },
-    });
+    const profile =
+      await prisma.profile.findUnique({
+        where: {
+          userId,
+        },
+
+        select: {
+          id: true,
+        },
+      });
 
     if (!profile) {
       throw new AppError(
@@ -103,28 +81,61 @@ export const bloodRequestService = {
       );
     }
 
-    return prisma.bloodRequest.create({
-      data: {
-        userId,
-        patientName: input.patientName,
-        bloodGroup: input.bloodGroup,
-        unitsNeeded: input.unitsNeeded,
-        hospital: input.hospital,
-        city: input.city,
-        description: input.description,
-        urgency: input.urgency,
-        neededBy: new Date(input.neededBy),
-      },
-      select: requestSelect,
-    });
+    const request =
+      await prisma.bloodRequest.create({
+        data: {
+          userId,
+
+          patientName: input.patientName,
+
+          bloodGroup: input.bloodGroup,
+
+          unitsNeeded: input.unitsNeeded,
+
+          hospital: input.hospital,
+
+          city: input.city,
+
+          // HOSPITAL LOCATION
+          latitude: input.latitude ?? null,
+
+          longitude: input.longitude ?? null,
+
+          description: input.description,
+
+          urgency: input.urgency,
+
+          neededBy: new Date(input.neededBy),
+        },
+
+        select: requestSelect,
+      });
+
+    // PUBLISH GEOGRAPHIC EVENT AFTER PERSISTENCE
+    if (
+      request.latitude !== null &&
+      request.longitude !== null
+    ) {
+      domainEvents.publish(
+        "blood.request.created",
+        {
+          requestId: request.id,
+        }
+      );
+    }
+
+    return request;
   },
 
-  // LIST OPEN REQUESTS
+  // ==========================================
+  // 2. LIST OPEN BLOOD REQUESTS
+  // ==========================================
   async list(query: RequestQuery) {
     await expireRequests();
 
     const where: Prisma.BloodRequestWhereInput = {
       status: "OPEN",
+
       neededBy: {
         gt: new Date(),
       },
@@ -145,37 +156,60 @@ export const bloodRequestService = {
       }),
     };
 
-    const skip = (query.page - 1) * query.limit;
+    const skip =
+      (query.page - 1) * query.limit;
 
     const [requests, total] =
       await prisma.$transaction([
         prisma.bloodRequest.findMany({
           where,
+
           select: requestSelect,
+
           skip,
+
           take: query.limit,
+
           orderBy: [
-            { urgency: "desc" },
-            { createdAt: "desc" },
-            { id: "desc" },
+            {
+              urgency: "desc",
+            },
+
+            {
+              createdAt: "desc",
+            },
+
+            {
+              id: "desc",
+            },
           ],
         }),
 
-        prisma.bloodRequest.count({ where }),
+        prisma.bloodRequest.count({
+          where,
+        }),
       ]);
 
     return {
       requests,
+
       pagination: {
         page: query.page,
+
         limit: query.limit,
+
         total,
-        totalPages: Math.ceil(total / query.limit),
+
+        totalPages: Math.ceil(
+          total / query.limit
+        ),
       },
     };
   },
 
-  // LIST MY REQUESTS
+  // ==========================================
+  // 3. LIST MY BLOOD REQUESTS
+  // ==========================================
   async listMine(
     userId: string,
     query: RequestQuery
@@ -205,30 +239,50 @@ export const bloodRequestService = {
       await prisma.$transaction([
         prisma.bloodRequest.findMany({
           where,
+
           select: requestSelect,
-          skip: (query.page - 1) * query.limit,
+
+          skip:
+            (query.page - 1) * query.limit,
+
           take: query.limit,
+
           orderBy: [
-            { createdAt: "desc" },
-            { id: "desc" },
+            {
+              createdAt: "desc",
+            },
+
+            {
+              id: "desc",
+            },
           ],
         }),
 
-        prisma.bloodRequest.count({ where }),
+        prisma.bloodRequest.count({
+          where,
+        }),
       ]);
 
     return {
       requests,
+
       pagination: {
         page: query.page,
+
         limit: query.limit,
+
         total,
-        totalPages: Math.ceil(total / query.limit),
+
+        totalPages: Math.ceil(
+          total / query.limit
+        ),
       },
     };
   },
 
-  // GET REQUEST DETAILS
+  // ==========================================
+  // 4. GET BLOOD REQUEST DETAILS
+  // ==========================================
   async getById(
     requestId: string,
     userId: string
@@ -239,14 +293,22 @@ export const bloodRequestService = {
       await prisma.bloodRequest.findFirst({
         where: {
           id: requestId,
+
           OR: [
-            { userId },
+            {
+              userId,
+            },
+
             {
               status: "OPEN",
-              neededBy: { gt: new Date() },
+
+              neededBy: {
+                gt: new Date(),
+              },
             },
           ],
         },
+
         select: requestSelect,
       });
 
@@ -260,7 +322,9 @@ export const bloodRequestService = {
     return request;
   },
 
-  // UPDATE REQUEST
+  // ==========================================
+  // 5. UPDATE BLOOD REQUEST
+  // ==========================================
   async update(
     requestId: string,
     userId: string,
@@ -278,6 +342,7 @@ export const bloodRequestService = {
               },
             });
 
+          // VERIFY REQUEST EXISTS
           if (!request) {
             throw new AppError(
               404,
@@ -285,6 +350,7 @@ export const bloodRequestService = {
             );
           }
 
+          // VERIFY OWNERSHIP
           if (request.userId !== userId) {
             throw new AppError(
               403,
@@ -292,6 +358,7 @@ export const bloodRequestService = {
             );
           }
 
+          // VERIFY REQUEST IS STILL OPEN
           if (
             request.status !== "OPEN" ||
             request.neededBy <= new Date()
@@ -302,6 +369,48 @@ export const bloodRequestService = {
             );
           }
 
+          // =====================================
+          // PROTECT GEOLOCATED REQUEST INFORMATION
+          // =====================================
+          if (
+            request.latitude !== null &&
+            request.longitude !== null
+          ) {
+            const hospitalChanged =
+              input.hospital !== undefined &&
+              input.hospital !== request.hospital;
+
+            const cityChanged =
+              input.city !== undefined &&
+              input.city !== request.city;
+
+            const bloodGroupChanged =
+              input.bloodGroup !== undefined &&
+              input.bloodGroup !== request.bloodGroup;
+
+            // PROTECT HOSPITAL LOCATION
+            if (
+              hospitalChanged ||
+              cityChanged
+            ) {
+              throw new AppError(
+                409,
+                "Hospital and city cannot be changed after publishing a geolocated request"
+              );
+            }
+
+            // PROTECT GEOGRAPHIC DONOR MATCHING
+            if (bloodGroupChanged) {
+              throw new AppError(
+                409,
+                "Blood group cannot be changed after publishing a geolocated request"
+              );
+            }
+          }
+
+          // =====================================
+          // PROTECT BLOOD GROUP AFTER RESPONSES
+          // =====================================
           if (
             input.bloodGroup &&
             input.bloodGroup !== request.bloodGroup
@@ -321,14 +430,22 @@ export const bloodRequestService = {
             }
           }
 
-          const { neededBy, ...fields } = input;
+          // PREPARE UPDATE FIELDS
+          const {
+            neededBy,
+            ...fields
+          } = input;
 
+          // UPDATE ONLY IF REQUEST REMAINS OPEN
           const result =
             await tx.bloodRequest.updateMany({
               where: {
                 id: requestId,
+
                 userId,
+
                 status: "OPEN",
+
                 neededBy: {
                   gt: new Date(),
                 },
@@ -350,19 +467,24 @@ export const bloodRequestService = {
             );
           }
 
+          // RETURN UPDATED REQUEST
           return tx.bloodRequest.findUniqueOrThrow({
             where: {
               id: requestId,
             },
+
             select: requestSelect,
           });
         },
+
         {
           isolationLevel:
             Prisma.TransactionIsolationLevel.Serializable,
         }
       );
+
     } catch (error) {
+      // HANDLE SERIALIZATION CONFLICTS
       if (
         error instanceof
           Prisma.PrismaClientKnownRequestError &&
@@ -378,7 +500,9 @@ export const bloodRequestService = {
     }
   },
 
-  // FULFILL OR CANCEL REQUEST
+  // ==========================================
+  // 6. FULFILL OR CANCEL BLOOD REQUEST
+  // ==========================================
   async updateStatus(
     requestId: string,
     userId: string,
@@ -386,30 +510,159 @@ export const bloodRequestService = {
   ) {
     await expireRequests();
 
-    await verifyOwnership(requestId, userId);
+    try {
+      const result = await prisma.$transaction(
+        async (tx: Prisma.TransactionClient) => {
+          const request =
+            await tx.bloodRequest.findUnique({
+              where: {
+                id: requestId,
+              },
+            });
 
-    const result =
-      await prisma.bloodRequest.updateMany({
-        where: {
-          id: requestId,
-          userId,
-          status: "OPEN",
-          neededBy: {
-            gt: new Date(),
-          },
-        },
-        data: {
-          status: input.status,
-        },
-      });
+          // VERIFY REQUEST EXISTS
+          if (!request) {
+            throw new AppError(
+              404,
+              "Blood request not found"
+            );
+          }
 
-    if (result.count !== 1) {
-      throw new AppError(
-        409,
-        "This blood request is no longer open"
+          // VERIFY OWNERSHIP
+          if (request.userId !== userId) {
+            throw new AppError(
+              403,
+              "You cannot modify this blood request"
+            );
+          }
+
+          // VERIFY REQUEST IS STILL OPEN
+          if (
+            request.status !== "OPEN" ||
+            request.neededBy <= new Date()
+          ) {
+            throw new AppError(
+              409,
+              "This blood request is no longer open"
+            );
+          }
+
+          // COLLECT PARTICIPATING DONORS
+          const responses =
+            await tx.donationResponse.findMany({
+              where: {
+                requestId,
+
+                status: {
+                  in: [
+                    "PENDING",
+                    "ACCEPTED",
+                  ],
+                },
+              },
+
+              select: {
+                donorId: true,
+              },
+            });
+
+          // UPDATE REQUEST STATUS
+          const updated =
+            await tx.bloodRequest.updateMany({
+              where: {
+                id: requestId,
+
+                userId,
+
+                status: "OPEN",
+
+                neededBy: {
+                  gt: new Date(),
+                },
+              },
+
+              data: {
+                status: input.status,
+              },
+            });
+
+          if (updated.count !== 1) {
+            throw new AppError(
+              409,
+              "This blood request is no longer open"
+            );
+          }
+
+          // RETRIEVE UPDATED REQUEST
+          const updatedRequest =
+            await tx.bloodRequest.findUniqueOrThrow({
+              where: {
+                id: requestId,
+              },
+
+              select: requestSelect,
+            });
+
+          // RETURN BUSINESS RESULT AND EVENT DATA
+          return {
+            request: updatedRequest,
+
+            donorIds: responses.map(
+              (response) => response.donorId
+            ),
+          };
+        },
+
+        {
+          isolationLevel:
+            Prisma.TransactionIsolationLevel.Serializable,
+        }
       );
-    }
 
-    return this.getById(requestId, userId);
+      // =====================================
+      // PUBLISH EVENTS AFTER TRANSACTION COMMIT
+      // =====================================
+
+      const eventPayload = {
+        requestId: result.request.id,
+
+        requesterId: result.request.userId,
+
+        donorIds: result.donorIds,
+      };
+
+      switch (result.request.status) {
+        case "FULFILLED":
+          domainEvents.publish(
+            "blood.request.fulfilled",
+            eventPayload
+          );
+          break;
+
+        case "CANCELLED":
+          domainEvents.publish(
+            "blood.request.cancelled",
+            eventPayload
+          );
+          break;
+      }
+
+      return result.request;
+
+    } catch (error) {
+      // HANDLE SERIALIZATION CONFLICTS
+      if (
+        error instanceof
+          Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2034"
+      ) {
+        throw new AppError(
+          409,
+          "The request has changed. Please try again."
+        );
+      }
+
+      throw error;
+    }
   },
 };
