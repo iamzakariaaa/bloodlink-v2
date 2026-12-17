@@ -527,6 +527,14 @@ export default function NotificationsScreen() {
     >
       {/* HEADER */}
       <View style={styles.header}>
+        <TouchableOpacity
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel="Back to Home"
+          onPress={() => navigation.navigate("Home")}
+        >
+          <Ionicons name="arrow-back" size={24} color="#111827" />
+        </TouchableOpacity>
         <View style={styles.headerContent}>
           <Text style={styles.heading}>
             Notifications
@@ -740,6 +748,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 18,
     paddingBottom: 20,
+  },
+
+  backButton: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 8,
   },
 
   headerContent: {

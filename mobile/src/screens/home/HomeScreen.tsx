@@ -1,4 +1,9 @@
-import { useState, useCallback, useRef } from "react";
+
+import {
+  useState,
+  useCallback,
+  useRef,
+} from "react";
 
 import {
   View,
@@ -16,10 +21,14 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 
-import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
-import type { ComponentProps } from "react";
+import type {
+  BottomTabScreenProps,
+} from "@react-navigation/bottom-tabs";
 
 import { useAuth } from "../../context/AuthContext";
+import {
+  useNotifications,
+} from "../../context/NotificationContext";
 
 import { profileApi } from "../../api/profile.api";
 import { bloodRequestApi } from "../../api/bloodRequest.api";
@@ -33,9 +42,17 @@ import FindDonorsScreen from "../donors/FindDonorsScreen";
 
 import { BLOOD_GROUPS } from "../../constants/bloodGroups";
 
-import type { UserProfile } from "../../types/profile.types";
-import type { BloodRequest } from "../../types/bloodRequest.types";
-import type { MainTabParamList } from "../../navigation/navigation.types";
+import type {
+  UserProfile,
+} from "../../types/profile.types";
+
+import type {
+  BloodRequest,
+} from "../../types/bloodRequest.types";
+
+import type {
+  MainTabParamList,
+} from "../../navigation/navigation.types";
 
 import { colors } from "../../theme";
 import { styles } from "./home.styles";
@@ -45,56 +62,35 @@ type Props = BottomTabScreenProps<
   "Home"
 >;
 
-type QuickAction = {
-  title: string;
-  description: string;
-  icon: ComponentProps<typeof Ionicons>["name"];
-  screen: keyof MainTabParamList;
-};
-
-const quickActions: QuickAction[] = [
-  {
-    title: "Find donors",
-    description: "Find compatible donors",
-    icon: "people-outline",
-    screen: "Map",
-  },
-  {
-    title: "Blood requests",
-    description: "Help someone in need",
-    icon: "water-outline",
-    screen: "Requests",
-  },
-  {
-    title: "Messages",
-    description: "Stay connected",
-    icon: "chatbubbles-outline",
-    screen: "Messages",
-  },
-  {
-    title: "My profile",
-    description: "Manage your information",
-    icon: "person-outline",
-    screen: "Profile",
-  },
-];
-
 export default function HomeScreen({
   navigation,
 }: Props) {
-  const { user, authenticatedRequest } = useAuth();
+  const {
+    user,
+    authenticatedRequest,
+  } = useAuth();
 
-  // Personal and donor profile state
+  const {
+    unreadCount: notificationUnreadCount,
+  } = useNotifications();
+
+  // PERSONAL AND DONOR PROFILE STATE
   const [profile, setProfile] =
     useState<UserProfile | null>(null);
-  const [showFindDonors, setShowFindDonors] =
-    useState(false);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [updating, setUpdating] = useState(false);
-  const [error, setError] = useState("");
 
-  // Blood request state
+  const [loading, setLoading] =
+    useState(true);
+
+  const [refreshing, setRefreshing] =
+    useState(false);
+
+  const [updating, setUpdating] =
+    useState(false);
+
+  const [error, setError] =
+    useState("");
+
+  // PRIORITY BLOOD REQUESTS STATE
   const [recentRequests, setRecentRequests] =
     useState<BloodRequest[]>([]);
 
@@ -104,22 +100,30 @@ export default function HomeScreen({
   const [recentError, setRecentError] =
     useState("");
 
-  // Request modal state
+  // MODAL STATE
+  const [showFindDonors, setShowFindDonors] =
+    useState(false);
+
+  const [showCreateRequest, setShowCreateRequest] =
+    useState(false);
+
   const [selectedRequestId, setSelectedRequestId] =
     useState<string | null>(null);
 
   const [editingRequest, setEditingRequest] =
     useState<BloodRequest | null>(null);
 
-  // References and request protection
-  const requestRef = useRef(authenticatedRequest);
+  // REFERENCES AND REQUEST PROTECTION
+  const requestRef =
+    useRef(authenticatedRequest);
+
   requestRef.current = authenticatedRequest;
 
   const profileRequestId = useRef(0);
   const recentRequestId = useRef(0);
   const availabilityLock = useRef(false);
 
-  // Load personal and donor profiles
+  // LOAD PERSONAL AND DONOR PROFILES
   const loadProfile = useCallback(async () => {
     const id = ++profileRequestId.current;
 
@@ -149,7 +153,7 @@ export default function HomeScreen({
     }
   }, []);
 
-  // Load the three highest-priority open requests
+  // LOAD THE THREE HIGHEST-PRIORITY OPEN REQUESTS
   const loadRecentRequests = useCallback(async () => {
     const id = ++recentRequestId.current;
 
@@ -186,7 +190,7 @@ export default function HomeScreen({
     }
   }, []);
 
-  // Reload dashboard whenever the Home tab receives focus
+  // REFRESH DASHBOARD WHEN HOME RECEIVES FOCUS
   useFocusEffect(
     useCallback(() => {
       void loadProfile();
@@ -196,12 +200,17 @@ export default function HomeScreen({
         profileRequestId.current += 1;
         recentRequestId.current += 1;
       };
-    }, [loadProfile, loadRecentRequests])
+    }, [
+      loadProfile,
+      loadRecentRequests,
+    ])
   );
 
-  // Pull-to-refresh
+  // PULL TO REFRESH
   const handleRefresh = async () => {
-    if (availabilityLock.current) return;
+    if (availabilityLock.current) {
+      return;
+    }
 
     setRefreshing(true);
 
@@ -215,7 +224,7 @@ export default function HomeScreen({
     }
   };
 
-  // Update donor availability
+  // UPDATE DONOR AVAILABILITY
   const toggleAvailability = async (
     isAvailable: boolean
   ) => {
@@ -264,18 +273,19 @@ export default function HomeScreen({
       );
     } finally {
       availabilityLock.current = false;
+
       setUpdating(false);
       setLoading(false);
     }
   };
 
-  // Close request modal
+  // CLOSE REQUEST DETAILS AND EDITING MODAL
   const closeRequestModal = () => {
     setEditingRequest(null);
     setSelectedRequestId(null);
   };
 
-  // Handle successful request editing
+  // HANDLE SUCCESSFUL REQUEST EDITING
   const handleRequestUpdated = (
     request: BloodRequest
   ) => {
@@ -285,8 +295,16 @@ export default function HomeScreen({
     void loadRecentRequests();
   };
 
+  // HANDLE SUCCESSFUL REQUEST CREATION
+  const handleRequestCreated = () => {
+    setShowCreateRequest(false);
+
+    void loadRecentRequests();
+  };
+
+  // DERIVED PROFILE INFORMATION
   const firstName =
-    user?.fullName.trim().split(/\s+/)[0] ??
+    user?.fullName.trim().split(/\s+/)[0] ||
     "there";
 
   const donor = profile?.donorProfile;
@@ -301,7 +319,7 @@ export default function HomeScreen({
       style={styles.container}
       edges={["top", "left", "right"]}
     >
-      {/* Header */}
+      {/* HEADER */}
       <View style={styles.header}>
         <View style={styles.brand}>
           <Ionicons
@@ -315,22 +333,62 @@ export default function HomeScreen({
           </Text>
         </View>
 
-        <Pressable
-          style={styles.avatar}
-          accessibilityRole="button"
-          accessibilityLabel="Open my profile"
-          onPress={() =>
-            navigation.navigate("Profile")
-          }
-        >
-          <Ionicons
-            name="person-outline"
-            size={21}
-            color={colors.primary}
-          />
-        </Pressable>
+        <View style={styles.headerActions}>
+          {/* NOTIFICATIONS */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              notificationUnreadCount > 0
+                ? `Open notifications, ${notificationUnreadCount} unread`
+                : "Open notifications"
+            }
+            onPress={() =>
+              navigation.navigate("Notifications")
+            }
+            style={({ pressed }) => [
+              styles.notificationButton,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Ionicons
+              name="notifications-outline"
+              size={23}
+              color={colors.primary}
+            />
+
+            {notificationUnreadCount > 0 && (
+              <View style={styles.notificationBadge}>
+                <Text style={styles.notificationBadgeText}>
+                  {notificationUnreadCount > 99
+                    ? "99+"
+                    : notificationUnreadCount}
+                </Text>
+              </View>
+            )}
+          </Pressable>
+
+          {/* PROFILE */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open my profile"
+            onPress={() =>
+              navigation.navigate("Profile")
+            }
+            style={({ pressed }) => [
+              styles.avatar,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Ionicons
+              name="person-outline"
+              size={21}
+              color={colors.primary}
+            />
+          </Pressable>
+        </View>
       </View>
 
+      {/* DASHBOARD CONTENT */}
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -343,14 +401,10 @@ export default function HomeScreen({
           />
         }
       >
-        {/* Greeting */}
+        {/* GREETING */}
         <View style={styles.greeting}>
-          <Text style={styles.welcome}>
-            Welcome back 👋
-          </Text>
-
           <Text style={styles.greetingTitle}>
-            Hello, {firstName}!
+            Hello, {firstName}! 👋
           </Text>
 
           <Text style={styles.subtitle}>
@@ -358,7 +412,7 @@ export default function HomeScreen({
           </Text>
         </View>
 
-        {/* Hero banner */}
+        {/* COMPACT HERO BANNER */}
         <View style={styles.hero}>
           <View style={styles.heroCircle} />
 
@@ -368,11 +422,16 @@ export default function HomeScreen({
             </Text>
 
             <Text style={styles.heroDescription}>
-              Help someone find the blood they need.
+              Help someone in need today.
             </Text>
 
             <Pressable
-              style={styles.heroButton}
+              accessibilityRole="button"
+              accessibilityLabel="Browse blood requests"
+              style={({ pressed }) => [
+                styles.heroButton,
+                pressed && styles.pressed,
+              ]}
               onPress={() =>
                 navigation.navigate("Requests")
               }
@@ -383,7 +442,7 @@ export default function HomeScreen({
 
               <Ionicons
                 name="arrow-forward"
-                size={16}
+                size={15}
                 color={colors.primary}
               />
             </Pressable>
@@ -392,13 +451,13 @@ export default function HomeScreen({
           <View style={styles.heroIcon}>
             <Ionicons
               name="water"
-              size={82}
+              size={60}
               color={colors.white}
             />
           </View>
         </View>
 
-        {/* Donor availability */}
+        {/* DONOR AVAILABILITY */}
         {error ? (
           <View style={styles.statusCard}>
             <View style={styles.statusContent}>
@@ -411,6 +470,7 @@ export default function HomeScreen({
               </Text>
 
               <Pressable
+                accessibilityRole="button"
                 onPress={() => void loadProfile()}
               >
                 <Text style={styles.link}>
@@ -427,14 +487,8 @@ export default function HomeScreen({
         ) : donor ? (
           <View style={styles.statusCard}>
             <View style={styles.bloodGroupBadge}>
-              <Ionicons
-                name="water"
-                size={23}
-                color={colors.primary}
-              />
-
               <Text style={styles.bloodGroupText}>
-                {bloodGroup}
+                {bloodGroup ?? "—"}
               </Text>
             </View>
 
@@ -460,6 +514,7 @@ export default function HomeScreen({
             </View>
 
             <Switch
+              accessibilityLabel="Donor availability"
               value={donor.isAvailable}
               disabled={updating || refreshing}
               onValueChange={toggleAvailability}
@@ -471,8 +526,14 @@ export default function HomeScreen({
             />
           </View>
         ) : (
+          /* NON-DONOR ACCOUNT */
           <Pressable
-            style={styles.statusCard}
+            accessibilityRole="button"
+            accessibilityLabel="Become a donor"
+            style={({ pressed }) => [
+              styles.statusCard,
+              pressed && styles.pressed,
+            ]}
             onPress={() =>
               navigation.navigate("Profile")
             }
@@ -481,7 +542,7 @@ export default function HomeScreen({
               <Ionicons
                 name="heart-outline"
                 color={colors.primary}
-                size={25}
+                size={23}
               />
             </View>
 
@@ -497,69 +558,86 @@ export default function HomeScreen({
 
             <Ionicons
               name="chevron-forward"
-              size={20}
+              size={19}
               color={colors.textMuted}
             />
           </Pressable>
         )}
 
-        {/* Quick actions */}
-        <Text style={styles.sectionTitle}>
-          Quick actions
-        </Text>
-
+        {/* QUICK ACTIONS */}
         <View style={styles.actionGrid}>
-          {quickActions.map((action) => (
-            <Pressable
-              key={action.title}
-              onPress={() => {
-                if (action.title === "Find donors") {
-                  setShowFindDonors(true);
-                } else {
-                  navigation.navigate(action.screen);
-                }
-              }}
-              style={({ pressed }) => [
-                styles.actionCard,
-                pressed && styles.pressed,
-              ]}
-            >
-              <View style={styles.actionIcon}>
-                <Ionicons
-                  name={action.icon}
-                  size={25}
-                  color={colors.primary}
-                />
-              </View>
+          {/* FIND DONORS */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Find compatible donors"
+            onPress={() =>
+              setShowFindDonors(true)
+            }
+            style={({ pressed }) => [
+              styles.actionCard,
+              pressed && styles.pressed,
+            ]}
+          >
+            <View style={styles.actionIcon}>
+              <Ionicons
+                name="people-outline"
+                size={23}
+                color={colors.primary}
+              />
+            </View>
 
-              <Text style={styles.actionTitle}>
-                {action.title}
-              </Text>
+            <Text style={styles.actionTitle}>
+              Find donors
+            </Text>
+          </Pressable>
 
-              <Text style={styles.actionDescription}>
-                {action.description}
-              </Text>
-            </Pressable>
-          ))}
+          {/* CREATE BLOOD REQUEST */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Create a blood request"
+            onPress={() =>
+              setShowCreateRequest(true)
+            }
+            style={({ pressed }) => [
+              styles.actionCard,
+              pressed && styles.pressed,
+            ]}
+          >
+            <View style={styles.actionIcon}>
+              <Ionicons
+                name="add-circle-outline"
+                size={23}
+                color={colors.primary}
+              />
+            </View>
+
+            <Text style={styles.actionTitle}>
+              Request blood
+            </Text>
+          </Pressable>
         </View>
 
-        {/* Priority blood requests */}
+        {/* PRIORITY REQUESTS HEADER */}
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>
             Priority requests
           </Text>
 
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="View all blood requests"
+            hitSlop={8}
             onPress={() =>
               navigation.navigate("Requests")
             }
           >
             <Text style={styles.link}>
-              View all
+              View all →
             </Text>
           </Pressable>
         </View>
 
+        {/* PRIORITY REQUESTS LIST */}
         {recentLoading ? (
           <ActivityIndicator
             color={colors.primary}
@@ -574,6 +652,7 @@ export default function HomeScreen({
             />
 
             <Pressable
+              accessibilityRole="button"
               onPress={() =>
                 void loadRecentRequests()
               }
@@ -608,7 +687,7 @@ export default function HomeScreen({
         )}
       </ScrollView>
 
-      {/* Request details and editing modal */}
+      {/* REQUEST DETAILS AND EDITING MODAL */}
       <Modal
         visible={selectedRequestId !== null}
         animationType="slide"
@@ -642,6 +721,8 @@ export default function HomeScreen({
           />
         ) : null}
       </Modal>
+
+      {/* FIND DONORS MODAL */}
       <Modal
         visible={showFindDonors}
         animationType="slide"
@@ -655,6 +736,25 @@ export default function HomeScreen({
             onClose={() =>
               setShowFindDonors(false)
             }
+          />
+        )}
+      </Modal>
+
+      {/* CREATE BLOOD REQUEST MODAL */}
+      <Modal
+        visible={showCreateRequest}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() =>
+          setShowCreateRequest(false)
+        }
+      >
+        {showCreateRequest && (
+          <RequestFormScreen
+            onClose={() =>
+              setShowCreateRequest(false)
+            }
+            onSuccess={handleRequestCreated}
           />
         )}
       </Modal>

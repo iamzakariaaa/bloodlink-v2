@@ -17,7 +17,6 @@ import { Ionicons } from "@expo/vector-icons";
 
 import {
   NotificationProvider,
-  useNotifications,
 } from "../context/NotificationContext";
 
 import {
@@ -97,11 +96,6 @@ function MainTabs() {
   const {
     unreadCount: messageUnreadCount,
   } = useMessaging();
-
-  // NOTIFICATION UNREAD COUNT
-  const {
-    unreadCount: notificationUnreadCount,
-  } = useNotifications();
 
   const insets = useSafeAreaInsets();
 
@@ -192,24 +186,14 @@ function MainTabs() {
           }}
         />
 
-        {/* NEW — NOTIFICATIONS */}
+        {/* NOTIFICATIONS — accessible from the Home header only */}
         <Tab.Screen
           name="Notifications"
           component={NotificationsScreen}
           options={{
             title: "Alerts",
-
-            tabBarBadge:
-              notificationUnreadCount > 0
-                ? notificationUnreadCount > 99
-                  ? "99+"
-                  : notificationUnreadCount
-                : undefined,
-
-            tabBarBadgeStyle: {
-              backgroundColor: "#DC2626",
-              color: "#FFFFFF",
-            },
+            tabBarButton: () => null,
+            tabBarItemStyle: { display: "none" },
           }}
         />
 

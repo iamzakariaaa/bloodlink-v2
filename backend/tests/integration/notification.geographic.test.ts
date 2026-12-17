@@ -1,0 +1,38 @@
+import "../helpers/test-env.js";
+import { test, before, beforeEach, after } from "node:test";
+import assert from "node:assert/strict";
+import { prisma, connectTestDatabase, resetTestDatabase, disconnectTestDatabase } from "../helpers/test-database.js";
+import { registerRequester, registerLocatedDonor, setTestNearbyAlerts } from "../helpers/fixtures.js";
+import { geographicTargetingService } from "../../src/modules/notification/geographic-targeting.service.js";
+import { geographicNotificationService } from "../../src/modules/notification/geographic-notification.service.js";
+before(connectTestDatabase); beforeEach(resetTestDatabase);
+after(async()=>{try{await resetTestDatabase();}finally{await disconnectTestDatabase();}});
+const origin = {latitude:34.03,longitude:-5};
+test("targets only eligible nearby donors and deduplicates repeat delivery", async()=>{
+  const owner = await registerRequester(origin);
+  const eligible = await registerLocatedDonor({},origin);
+  const optedOut = await registerLocatedDonor({},origin,{phone:"+212600000002"});
+  const far = await registerLocatedDonor({}, {latitude:34.30,longitude:-5},{phone:"+212600000003"});
+  const incompatible = await registerLocatedDonor({bloodGroup:"B_POSITIVE"},origin,{phone:"+212600000004"});
+  const stale = await registerLocatedDonor({},origin,{phone:"+212600000005"});
+  const unavailable = await registerLocatedDonor({isAvailable:false},origin,{phone:"+212600000006"});
+  for(const donor of [eligible,far,incompatible,stale,unavailable]) await setTestNearbyAlerts(donor.session.accessToken);
+  await prisma.$executeRaw`UPDATE donor_locations SET "updatedAt" = ${new Date(Date.now()-8*86400000)} WHERE "donorProfileId" = ${stale.donorProfile.id}::uuid`;
+  const recipients = await geographicTargetingService.findEligibleDonors(owner.bloodRequest.id);
+  assert.deepEqual(recipients.map(x=>x.userId),[eligible.session.user.id]);
+  await geographicNotificationService.notifyNearbyDonors(owner.bloodRequest.id);
+  await geographicNotificationService.notifyNearbyDonors(owner.bloodRequest.id);
+  const rows = await prisma.notification.findMany({where:{type:"NEARBY_BLOOD_REQUEST"}});
+  assert.equal(rows.length,1);
+  assert.equal(rows[0]!.userId,eligible.session.user.id);
+  assert.equal(await prisma.notification.count({where:{userId:optedOut.session.user.id}}),0);
+});
+test("does not target closed requests",async()=>{
+  const owner=await registerRequester(origin);
+  const donor=await registerLocatedDonor({},origin);
+  await setTestNearbyAlerts(donor.session.accessToken);
+  await prisma.bloodRequest.update({where:{id:owner.bloodRequest.id},data:{status:"CANCELLED"}});
+  assert.deepEqual(await geographicTargetingService.findEligibleDonors(owner.bloodRequest.id),[]);
+  await geographicNotificationService.notifyNearbyDonors(owner.bloodRequest.id);
+  assert.equal(await prisma.notification.count(),0);
+});
